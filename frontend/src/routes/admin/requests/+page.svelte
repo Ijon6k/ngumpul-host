@@ -12,6 +12,7 @@
 		XCircle
 	} from 'phosphor-svelte';
 	import { domainSuffix } from '$lib/stores/node';
+	import { refreshAdminStats } from '$lib/stores';
 
 	let requests: HostingRequest[] = [];
 	let loading = true;
@@ -151,7 +152,7 @@
 				success = `Project ${activeRequest.project_name} published successfully at ${publicURL}.`;
 			}
 			closeModal();
-			await loadRequests();
+			await Promise.all([loadRequests(), refreshAdminStats()]);
 
 		} catch (err) {
 			error = extractError(err);
@@ -266,7 +267,7 @@
 				<span class="block text-xs font-mono text-(--text-muted)">@{req.requester?.username}</span>
 			</TableCell>
 			<TableCell alignTop mono class="text-xs">
-				<a href={req.repository_url} target="_blank" rel="noreferrer" class="text-(--accent-strong) hover:underline block truncate max-w-xs">
+				<a href={req.repository_url} target="_blank" rel="noreferrer" class="text-(--accent-strong) hover:underline block truncate max-w-[160px]">
 					{req.repository_url} ↗
 				</a>
 			</TableCell>
@@ -296,8 +297,8 @@
 			<TableCell alignTop mono class="text-xs text-(--text-muted)">
 				{req.created_at ? new Date(req.created_at).toLocaleDateString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—'}
 			</TableCell>
-			<TableCell alignTop align="right" class="whitespace-nowrap">
-				<div class="flex items-center justify-end gap-1.5">
+			<TableCell alignTop align="right">
+				<div class="flex items-center justify-end gap-1.5 flex-wrap">
 					<a
 						href="/admin/requests/{req.id}"
 						class="btn btn-secondary btn-sm text-xs py-1 px-2.5 font-mono"

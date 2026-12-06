@@ -37,7 +37,7 @@ Suspended users are rejected at the session layer: any request with a session be
 
 ### Session Lifetime
 - Default expiry: **30 days** from creation.
-- Expired sessions are deleted on access (lazy cleanup). No periodic cleanup worker currently runs — stale rows accumulate until accessed.
+- Expired sessions are deleted on access (lazy cleanup) and periodically purged every **1 hour** by `SessionManager.StartCleanupWorker`.
 
 ### Cookie Settings (`ngumpul_session`)
 | Attribute | Value | Rationale |
@@ -117,19 +117,19 @@ The Nginx layer performs **no** `limit_req`/`limit_conn`. All throttling happens
 | Area | Rules enforced |
 | :--- | :--- |
 | **Setup** | `name` ≤ 128 chars; `username` regex `^[a-zA-Z0-9_-]{3,30}$`; `email` parsed via `mail.ParseAddress`; `password` ≥ 8 chars; race-guarded against double-init in a transaction. |
-| **Registration** | Non-empty `username` (trimmed, lowercased) and `email`; `password` ≥ 8 chars; `invitation_token` required when mode is `INVITE_ONLY`. |
+| **Registration** | `username` regex `^[a-zA-Z0-9_-]{3,30}$` (trimmed, lowercased); `email` parsed via `mail.ParseAddress`; `password` ≥ 8 chars; `display_name` ≤ 128 chars; `invitation_token` required when mode is `INVITE_ONLY`. |
+| **Profile update** | `display_name` ≤ 128 chars; `bio` ≤ 1000 chars; `avatar_url` ≤ 512 chars. |
 | **Login** | Non-empty `email_or_username` and `password`. |
+| **Markdown** | `MarkdownView.svelte` escapes raw HTML blocks/tags and restricts link/image URLs to `http:`, `https:`, `mailto:`, or relative paths (`/`, `#`). |
 | **Comments** | Non-empty; **max 1000 chars**; HTML-escaped via `html.EscapeString()` before storage (neutralizes stored XSS). |
 | **Reports** | `reason` whitelist (`SPAM`, `ABUSE_HARASSMENT`, `INAPPROPRIATE`, `MALICIOUS_SUSPICIOUS`, `OTHER`); `details` truncated to 500 chars; duplicate open reports blocked. |
-| **Hosting subdomain** | Regex `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, length 2–63, reserved-word blocklist. |
+| **Hosting subdomain** | Regex `^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`, length 2–63, reserved-word blocklist, and uniqueness check enforced on both `check-subdomain` and `POST /api/hosting-requests`. |
 | **Admin role/status** | Must be exactly `USER`/`ADMIN` and `ACTIVE`/`SUSPENDED`; self-demotion and last-admin demotion blocked. |
 | **Access settings** | `registration_mode` must be `OPEN`/`INVITE_ONLY`/`CLOSED`; domain protocol prefixes stripped. |
 | **Pagination** | `page`/`limit` integer-parsed with defaults; `limit` capped (max 50/100 depending on endpoint). |
 
 ### Known Gaps (validation)
-- **No email format validation at registration** — registration accepts any non-empty string; only setup validates the format.
-- **No max length** on `display_name`, `bio`, `avatar_url`, project `description`, `readme`, `repository_url`.
-- Profile/project update payloads have no length bounds in handlers (DB columns are `TEXT`).
+- Project `description`, `readme`, and `repository_url` do not yet enforce explicit server-side max-length bounds in handlers (DB columns are `TEXT`).
 
 ---
 
@@ -182,12 +182,14 @@ Every SQL query in the codebase uses **parameterized placeholders** (`$1`, `$2`,
 
 ## 8. Edge Ingress & Security Headers (Nginx)
 
-### Present (`nginx/nginx.conf`)
+### Present (`nginx/nginx.conf` & `docker-compose.yml`)
 ```nginx
 add_header X-Frame-Options "SAMEORIGIN" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header X-XSS-Protection "1; mode=block" always;
 add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'self';" always;
 server_tokens off;
 ```
 - `server_tokens off` hides the nginx version from `Server` headers.
@@ -213,9 +215,7 @@ proxy_set_header X-Forwarded-Proto $forwarded_proto;
 When a TLS-terminating proxy (Cloudflare, Caddy, HAProxy) sits in front of nginx, `$scheme` reports `http` and SvelteKit would generate `http://` absolute URLs and drop the cookie `Secure` flag. The `map` trusts only `https`/`http` values from the upstream client and falls back to `$scheme` for anything else.
 
 ### Missing headers (gap)
-- ❌ **`Content-Security-Policy`** — no CSP anywhere. XSS payloads that survive escaping would execute unrestricted.
-- ❌ **`Strict-Transport-Security`** — no HSTS; browsers won't force HTTPS for repeat visits.
-- ❌ **`Permissions-Policy`** — camera/mic/geolocation not gated.
+- ❌ **`Strict-Transport-Security`** — no HSTS at Nginx layer (add when terminating TLS directly or via upstream proxy).
 
 ---
 
@@ -260,11 +260,11 @@ Follow this list to close the documented gaps before exposing the instance beyon
 
 - [ ] `SESSION_SECURE=true` in production (cookie `Secure` flag).
 - [ ] Add `Strict-Transport-Security: max-age=63072000` to Nginx (HTTPS only).
-- [ ] Add a `Content-Security-Policy` header; start restrictive (`default-src 'self'`) and loosen per feature.
-- [ ] Add `Permissions-Policy` to disable camera/microphone/geolocation.
-- [ ] Email format validation on registration (mirror the setup flow's `mail.ParseAddress`).
-- [ ] Max-length bounds on `display_name`, `bio`, profile/project update fields.
+- [x] Add a `Content-Security-Policy` header (`nginx/nginx.conf` & `docker-compose.yml`).
+- [x] Add `Permissions-Policy` to disable camera/microphone/geolocation.
+- [x] Email format validation on registration (mirrors the setup flow's `mail.ParseAddress`).
+- [x] Max-length bounds on `display_name`, `bio`, `avatar_url`.
 - [ ] Sanitize admin-handler error messages (log the detail, return a generic message).
-- [ ] Periodic expired-session cleanup worker (currently lazy on-access only).
+- [x] Periodic expired-session cleanup worker (`SessionManager.StartCleanupWorker`).
 - [ ] Optional: move per-IP rate limiting to Nginx `limit_req_zone` so the backend need not trust proxy headers.
 - [ ] If sessions must survive without restart, replace/reinforce the in-memory limiter with a persistent store (Redis/DB) — only relevant for multi-instance deployments, which are out of scope by architectural mandate.

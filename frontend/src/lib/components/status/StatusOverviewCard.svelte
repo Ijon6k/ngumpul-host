@@ -35,7 +35,7 @@
 	<!-- Integrated Telemetry Parameters Strip (Real Telemetry Only) -->
 	<div class="pt-5 border-t border-(--border-hairline) grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4 text-xs">
 		<div class="flex flex-col">
-			<span class="text-(--text-muted) text-xs">Current Status</span>
+			<span class="text-(--text-muted) text-xs">Host Status</span>
 			<span class="font-medium text-(--text-main) mt-1 capitalize">
 				{availability?.current_status || 'Operational'}
 			</span>

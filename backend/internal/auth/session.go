@@ -86,3 +86,20 @@ func (sm *SessionManager) DeleteSession(ctx context.Context, sessionID string) e
 	_, err := sm.db.Exec(ctx, "DELETE FROM sessions WHERE id = $1", sessionID)
 	return err
 }
+
+// StartCleanupWorker periodically deletes expired sessions so stale rows do not accumulate.
+func (sm *SessionManager) StartCleanupWorker(ctx context.Context, interval time.Duration) {
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_, _ = sm.db.Exec(ctx, "DELETE FROM sessions WHERE expires_at < NOW()")
+			}
+		}
+	}()
+}

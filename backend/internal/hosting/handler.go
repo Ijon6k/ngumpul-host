@@ -102,12 +102,42 @@ func (h *Handler) Submit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	req.ProjectName = strings.TrimSpace(req.ProjectName)
-	req.Subdomain = strings.ToLower(strings.TrimSpace(req.Subdomain))
+	req.Subdomain = NormalizeSubdomain(req.Subdomain)
 	if req.Subdomain == "" {
 		req.Subdomain = project.GenerateSlug(req.ProjectName)
 	}
 	if req.ProjectName == "" || req.RepositoryURL == "" {
 		response.Error(w, http.StatusBadRequest, "Project name and repository URL are required")
+		return
+	}
+
+	if err := ValidateSubdomain(req.Subdomain); err != nil {
+		response.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	var conflictCount int
+	if err := h.db.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM projects
+		WHERE LOWER(slug) = $1 OR public_url ILIKE '%' || $1 || '.%'
+	`, req.Subdomain).Scan(&conflictCount); err != nil {
+		response.Error(w, http.StatusInternalServerError, "Database error")
+		return
+	}
+	if conflictCount > 0 {
+		response.Error(w, http.StatusConflict, "Subdomain is already taken by an existing project")
+		return
+	}
+
+	if err := h.db.QueryRow(r.Context(), `
+		SELECT COUNT(*) FROM hosting_requests
+		WHERE LOWER(subdomain) = $1 AND status IN ('PENDING', 'REVIEWING', 'APPROVED', 'SETUP')
+	`, req.Subdomain).Scan(&conflictCount); err != nil {
+		response.Error(w, http.StatusInternalServerError, "Database error")
+		return
+	}
+	if conflictCount > 0 {
+		response.Error(w, http.StatusConflict, "Subdomain is currently reserved in a pending hosting request")
 		return
 	}
 

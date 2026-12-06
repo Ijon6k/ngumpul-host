@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { marked } from 'marked';
+	import { Marked } from 'marked';
 	import { FileText } from 'phosphor-svelte';
 
 	export let content: string = '';
@@ -8,13 +8,57 @@
 	let className: string = '';
 	export { className as class };
 
-	// Configure marked for GitHub Flavored Markdown
-	marked.setOptions({
+	function escapeHtml(raw: string): string {
+		return raw
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;')
+			.replace(/"/g, '&quot;')
+			.replace(/'/g, '&#39;');
+	}
+
+	function sanitizeUrl(href: string | null | undefined): string {
+		if (!href) return '';
+		const trimmed = href.trim();
+		if (trimmed.startsWith('/') || trimmed.startsWith('#')) {
+			return escapeHtml(trimmed);
+		}
+		try {
+			const parsed = new URL(trimmed);
+			if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'mailto:') {
+				return escapeHtml(trimmed);
+			}
+		} catch {
+			return '';
+		}
+		return '';
+	}
+
+	const safeMarked = new Marked({
 		gfm: true,
-		breaks: true
+		breaks: true,
+		renderer: {
+			html({ text }) {
+				return escapeHtml(text);
+			},
+			link({ href, title: linkTitle, tokens }) {
+				const safeHref = sanitizeUrl(href);
+				const label = this.parser.parseInline(tokens);
+				if (!safeHref) return label;
+				const titleAttr = linkTitle ? ` title="${escapeHtml(linkTitle)}"` : '';
+				return `<a href="${safeHref}"${titleAttr} target="_blank" rel="noopener noreferrer">${label}</a>`;
+			},
+			image({ href, title: imgTitle, text }) {
+				const safeSrc = sanitizeUrl(href);
+				if (!safeSrc) return escapeHtml(text || '');
+				const alt = escapeHtml(text || '');
+				const titleAttr = imgTitle ? ` title="${escapeHtml(imgTitle)}"` : '';
+				return `<img src="${safeSrc}" alt="${alt}"${titleAttr} loading="lazy" />`;
+			}
+		}
 	});
 
-	$: html = content ? (marked.parse(content) as string) : '';
+	$: html = content ? (safeMarked.parse(content) as string) : '';
 </script>
 
 {#if html}

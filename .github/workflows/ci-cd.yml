@@ -39,7 +39,7 @@ jobs:
         run: go vet ./...
 
       - name: Run Go unit tests
-        run: go test -v ./... || true
+        run: go test -v ./...
 
   # ---------------------------------------------------------------------------
   # Job 2: Frontend CI (SvelteKit + Bun)
@@ -61,6 +61,9 @@ jobs:
 
       - name: Install dependencies
         run: bun install
+
+      - name: Type check SvelteKit application
+        run: bun run check
 
       - name: Build SvelteKit application
         run: bun run build

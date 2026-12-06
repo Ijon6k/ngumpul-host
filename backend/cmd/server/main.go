@@ -53,6 +53,7 @@ func main() {
 	accessHandler := access.NewHandler(accessService, cfg)
 
 	sessionManager := auth.NewSessionManager(pool)
+	sessionManager.StartCleanupWorker(ctx, 1*time.Hour)
 	authHandler := auth.NewHandler(pool, sessionManager, cfg, accessService)
 
 	setupService := setup.NewService(pool, sessionManager, cfg)

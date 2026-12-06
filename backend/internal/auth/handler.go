@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/mail"
+	"regexp"
 	"strings"
 	"time"
 
@@ -65,6 +67,8 @@ func (h *Handler) clearSessionCookie(w http.ResponseWriter) {
 	http.SetCookie(w, cookie)
 }
 
+var registerUsernameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{3,30}$`)
+
 // Register handles POST /api/auth/register
 func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	var req RegisterRequest
@@ -77,8 +81,20 @@ func (h *Handler) Register(w http.ResponseWriter, r *http.Request) {
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.DisplayName = strings.TrimSpace(req.DisplayName)
 
-	if req.Username == "" || req.Email == "" || len(req.Password) < 8 {
-		response.Error(w, http.StatusBadRequest, "Username, valid email, and password (minimum 8 characters) are required")
+	if !registerUsernameRegex.MatchString(req.Username) {
+		response.Error(w, http.StatusBadRequest, "Username must be 3-30 characters and contain only letters, numbers, hyphens, or underscores")
+		return
+	}
+	if _, err := mail.ParseAddress(req.Email); err != nil {
+		response.Error(w, http.StatusBadRequest, "A valid email address is required")
+		return
+	}
+	if len(req.Password) < 8 {
+		response.Error(w, http.StatusBadRequest, "Password must be at least 8 characters")
+		return
+	}
+	if len(req.DisplayName) > 128 {
+		response.Error(w, http.StatusBadRequest, "Display name must be at most 128 characters")
 		return
 	}
 
@@ -265,11 +281,26 @@ func (h *Handler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if strings.TrimSpace(req.DisplayName) != "" {
-		user.DisplayName = strings.TrimSpace(req.DisplayName)
+		dn := strings.TrimSpace(req.DisplayName)
+		if len(dn) > 128 {
+			response.Error(w, http.StatusBadRequest, "Display name must be at most 128 characters")
+			return
+		}
+		user.DisplayName = dn
 	}
-	user.Bio = strings.TrimSpace(req.Bio)
+	bio := strings.TrimSpace(req.Bio)
+	if len(bio) > 1000 {
+		response.Error(w, http.StatusBadRequest, "Bio must be at most 1000 characters")
+		return
+	}
+	user.Bio = bio
 	if req.AvatarURL != "" {
-		user.AvatarURL = strings.TrimSpace(req.AvatarURL)
+		avatar := strings.TrimSpace(req.AvatarURL)
+		if len(avatar) > 512 {
+			response.Error(w, http.StatusBadRequest, "Avatar URL is too long")
+			return
+		}
+		user.AvatarURL = avatar
 	}
 
 	_, err := h.db.Exec(r.Context(), `

@@ -3,6 +3,7 @@ package availability
 import (
 	"context"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -12,12 +13,17 @@ func (s *Service) ProbeServices(ctx context.Context) ([]ServiceHealth, error) {
 		Timeout: 2 * time.Second,
 	}
 
+	frontendURL := os.Getenv("FRONTEND_URL")
+	if frontendURL == "" {
+		frontendURL = "http://frontend:3000/"
+	}
+
 	services := []struct {
 		id   string
 		name string
 		url  string
 	}{
-		{id: "portal", name: "Portal Frontend", url: "http://frontend:3000/"},
+		{id: "portal", name: "Portal Frontend", url: frontendURL},
 		{id: "api", name: "REST API", url: "http://127.0.0.1:8080/health"},
 		{id: "projects", name: "Hosted Projects", url: ""},
 	}

@@ -107,9 +107,6 @@ func (h *Handler) GetPublicServer(w http.ResponseWriter, r *http.Request) {
 
 	var onlineProjects int
 	_ = h.db.QueryRow(r.Context(), "SELECT COUNT(*) FROM projects WHERE visibility = 'PUBLIC' AND (status = 'ONLINE' OR status = 'ACTIVE')").Scan(&onlineProjects)
-	if onlineProjects == 0 && totalProjects > 0 {
-		onlineProjects = totalProjects
-	}
 
 	totalMemBytes := uint64(specs.TotalRAMGB * 1024 * 1024 * 1024)
 	availMemBytes := uint64(specs.AvailableRAMGB * 1024 * 1024 * 1024)
